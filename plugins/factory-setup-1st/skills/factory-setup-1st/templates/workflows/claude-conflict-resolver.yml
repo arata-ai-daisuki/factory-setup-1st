@@ -1,3 +1,12 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# This file is a modified version of .github/workflows/claude-conflict-resolver.yml from
+# https://github.com/team-mirai/mirai-gbot (AGPL-3.0-or-later).
+# Modifications (2026-11-30, factory-setup-1st): authentication switched to
+# CLAUDE_CODE_OAUTH_TOKEN (Claude Pro/Max), configurable model / turns / build
+# command, prompts rewritten, and smaller batch sizes for subscription quotas.
+# Licensed under the GNU Affero General Public License v3.0 or later; see LICENSE-AGPL
+# at https://github.com/arata-ai-daisuki/factory-setup-1st.
+#
 # Claude Conflict Resolver（factory-setup-1st が配置）
 #   main への push / 毎時 / 手動 / PR に `resolve-conflicts` ラベル
 #     → find: コンフリクト中の PR を探す（claude/* ブランチ、または resolve-conflicts ラベル付き）

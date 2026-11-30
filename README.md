@@ -1,5 +1,7 @@
 # factory-setup-1st
 
+> **非公式**です。安野貴博氏のライブ配信 [「【緊急実験】安野がバイブコーディングでチャットボットをつくってみる」（2026-11-27）](https://www.youtube.com/live/hT2pg7H5IFA) で使われていた開発環境を**参考に作った**セットアップスキルで、安野氏・チームみらいとは関係がなく、公認も受けていません。
+
 Claude Code プラグインです。新しいリポジトリで `/factory-setup-1st` を実行すると、次の2つがセットアップされます。
 
 1. **Claude Software Factory**: Issue に `ready` ラベルを付けると、Claude が実装 → PR 作成 → 別の Claude がレビュー → マージまで進めます。並行して進む PR のコンフリクトも Claude が解決します。
@@ -58,4 +60,18 @@ gh secret set CLAUDE_CODE_OAUTH_TOKEN
 
 ## 出典
 
-ワークフローの設計は、安野貴博氏のライブ配信（2026-11-27「安野がバイブコーディングでチャットボットをつくってみる」）で作られた [team-mirai/mirai-gbot](https://github.com/team-mirai/mirai-gbot) の Claude Software Factory を参考にしています。元のリポジトリのライセンスは AGPL-3.0 です。このリポジトリのワークフローはコードを流用せず、書き直したものです。認証方式は Pro / Max の OAuth トークンに変えています。
+- 配信：[【緊急実験】安野がバイブコーディングでチャットボットをつくってみる（YouTube, 2026-11-27）](https://www.youtube.com/live/hT2pg7H5IFA)
+- 配信中に作られたリポジトリ：[team-mirai/mirai-gbot](https://github.com/team-mirai/mirai-gbot)（AGPL-3.0-or-later）の Claude Software Factory
+
+主な変更点：認証を OpenRouter から Claude Pro / Max の OAuth トークン（`CLAUDE_CODE_OAUTH_TOKEN`）に変更、モデル・ターン数・ビルドコマンドを変数で調整できるようにした、プロンプトの書き直し、Pro の利用枠に合わせて同時処理数を削減、任意のリポジトリに配置するスキルとスクリプトの追加。
+
+## ライセンス
+
+ファイルによってライセンスが異なります。
+
+| ファイル | ライセンス |
+|---|---|
+| `templates/workflows/claude-factory.yml`<br>`templates/workflows/claude-conflict-resolver.yml`<br>`templates/docs/software-factory.md` | **AGPL-3.0-or-later**（[LICENSE-AGPL](LICENSE-AGPL)）。mirai-gbot の同名ファイルを改変したものです |
+| 上記以外（スキル、`setup.sh`、プラグイン定義など） | **MIT**（[LICENSE](LICENSE)） |
+
+`/factory-setup-1st` で配置した上の3ファイルは、配置先のリポジトリでも AGPL-3.0-or-later のままです。各ファイルの先頭にライセンスと出典のヘッダーを付けているので、消さずに残してください。

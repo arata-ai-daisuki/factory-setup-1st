@@ -1,3 +1,7 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later
+     Modified version of docs/software-factory.md from https://github.com/team-mirai/mirai-gbot (AGPL-3.0-or-later).
+     See LICENSE-AGPL at https://github.com/arata-ai-daisuki/factory-setup-1st. -->
+
 # Claude Software Factory
 
 Issue に `ready` ラベルを付けるだけで、Claude が **実装 → PR 作成 → 自動レビュー → 承認 → マージ** まで行います。
