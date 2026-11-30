@@ -4,10 +4,7 @@
 
 > **Unofficial.** This setup skill is **inspired by** the development environment used in Takahiro Anno's livestream ["【緊急実験】安野がバイブコーディングでチャットボットをつくってみる" (Nov 27, 2026, Japanese)](https://www.youtube.com/live/hT2pg7H5IFA). It is not affiliated with or endorsed by Takahiro Anno or Team Mirai.
 
-A Claude Code plugin. Run `/factory-setup-1st` in a new repository and it sets up two things:
-
-1. **Claude Software Factory**: label an Issue `ready` and Claude implements it, opens a PR, has a second Claude review it, and merges it. Claude also resolves conflicts between PRs that progress in parallel.
-2. **pstack**: enables [michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude) in the project settings, a community port of Lauren Tan's (poteto) pstack to Claude Code.
+A Claude Code plugin. Run `/factory-setup-1st` in a new repository and it sets up a **Claude Software Factory**: label an Issue `ready` and Claude implements it, opens a PR, has a second Claude review it, and merges it. Claude also resolves conflicts between PRs that progress in parallel.
 
 Claude authenticates with your **Claude Pro / Max subscription** (`CLAUDE_CODE_OAUTH_TOKEN`). No API key or OpenRouter account is needed.
 
@@ -29,16 +26,6 @@ Run these two commands in Claude Code:
 
 ```
 /plugin install factory-setup-1st@factory-setup-1st
-```
-
-To have pstack available in every project, also run:
-
-```
-/plugin marketplace add michael-denyer/pstack-claude
-```
-
-```
-/plugin install pstack@pstack-claude
 ```
 
 ## Usage

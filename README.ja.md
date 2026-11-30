@@ -4,10 +4,7 @@
 
 > **非公式**です。安野貴博氏のライブ配信 [「【緊急実験】安野がバイブコーディングでチャットボットをつくってみる」（2026-11-27）](https://www.youtube.com/live/hT2pg7H5IFA) で使われていた開発環境を**参考に作った**セットアップスキルで、安野氏・チームみらいとは関係がなく、公認も受けていません。
 
-Claude Code プラグインです。新しいリポジトリで `/factory-setup-1st` を実行すると、次の2つがセットアップされます。
-
-1. **Claude Software Factory**: Issue に `ready` ラベルを付けると、Claude が実装 → PR 作成 → 別の Claude がレビュー → マージまで進めます。並行して進む PR のコンフリクトも Claude が解決します。
-2. **pstack**: [michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude) をプロジェクト設定で有効にします。Lauren Tan (poteto) の pstack を Claude Code 向けに移植したコミュニティ版です。
+Claude Code プラグインです。新しいリポジトリで `/factory-setup-1st` を実行すると、**Claude Software Factory** がセットアップされます。Issue に `ready` ラベルを付けると、Claude が実装 → PR 作成 → 別の Claude がレビュー → マージまで進めます。並行して進む PR のコンフリクトも Claude が解決します。
 
 Claude の認証には **Claude Pro / Max の月額枠**（`CLAUDE_CODE_OAUTH_TOKEN`）を使います。API キーや OpenRouter は不要です。
 
@@ -29,16 +26,6 @@ Claude Code で次の2つを実行します。
 
 ```
 /plugin install factory-setup-1st@factory-setup-1st
-```
-
-pstack も全プロジェクトで常に使えるようにするには、続けて次の2つも実行します。
-
-```
-/plugin marketplace add michael-denyer/pstack-claude
-```
-
-```
-/plugin install pstack@pstack-claude
 ```
 
 ## 使い方
