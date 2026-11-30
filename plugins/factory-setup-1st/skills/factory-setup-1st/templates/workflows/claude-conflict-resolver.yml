@@ -1,0 +1,248 @@
+# Claude Conflict Resolver（factory-setup-1st が配置）
+#   main への push / 毎時 / 手動 / PR に `resolve-conflicts` ラベル
+#     → find: コンフリクト中の PR を探す（claude/* ブランチ、または resolve-conflicts ラベル付き）
+#     → resolve: ベースを merge → Claude が解決 → (任意) ビルド確認
+#                → 別の Claude が remerge-diff（人の判断が入った部分）だけをレビュー → OK なら push
+#
+# 認証は secrets.CLAUDE_CODE_OAUTH_TOKEN（Claude Pro / Max の月額枠）。詳細は docs/software-factory.md。
+name: Claude Conflict Resolver
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 * * * *"   # GITHUB_TOKEN でのマージは push イベントを発火しないための保険
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "対象 PR 番号（空なら全 PR をスキャン）"
+        required: false
+        default: ""
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+env:
+  MAX_PRS: "3"        # 1 回の実行で扱う PR 数（Pro の利用枠を考えて小さめ）
+  MAX_ATTEMPTS: "5"   # 同じブランチへの自動解決回数の上限
+  TRAILER: "Conflict-Resolved-By: claude-conflict-resolver"
+
+jobs:
+  find:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'resolve-conflicts'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    outputs:
+      prs: ${{ steps.find.outputs.prs }}
+    env:
+      GH_TOKEN: ${{ secrets.FACTORY_GH_TOKEN || github.token }}
+      TARGET_PR: ${{ github.event.pull_request.number || inputs.pr_number }}
+    steps:
+      - name: Find conflicting PRs
+        id: find
+        run: |
+          set -euo pipefail
+          gh label create resolve-conflicts --color 5319E7 --description "Claude にコンフリクトを解決させる" -R "$GITHUB_REPOSITORY" 2>/dev/null || true
+          gh label create needs-human --color D93F0B --description "人間の確認が必要" -R "$GITHUB_REPOSITORY" 2>/dev/null || true
+
+          if [ -n "$TARGET_PR" ]; then
+            candidates="$TARGET_PR"
+          else
+            candidates="$(gh pr list -R "$GITHUB_REPOSITORY" --state open --limit 100 \
+              --json number,headRefName,isCrossRepository,labels \
+              -q '.[]
+                  | select(.isCrossRepository | not)
+                  | select(any(.labels[]; .name == "needs-human") | not)
+                  | select((.headRefName | startswith("claude/")) or any(.labels[]; .name == "resolve-conflicts"))
+                  | .number')"
+          fi
+
+          found=()
+          for n in $candidates; do
+            state=UNKNOWN
+            for _ in 1 2 3 4 5 6; do
+              info="$(gh pr view "$n" -R "$GITHUB_REPOSITORY" --json mergeable,isCrossRepository,state)"
+              [ "$(jq -r .state <<<"$info")" = "OPEN" ] || { state=CLOSED; break; }
+              [ "$(jq -r .isCrossRepository <<<"$info")" = "false" ] || { state=FORK; break; }
+              state="$(jq -r .mergeable <<<"$info")"
+              [ "$state" != "UNKNOWN" ] && break
+              sleep 5
+            done
+            echo "PR #$n: $state"
+            [ "$state" = "CONFLICTING" ] && found+=("$n")
+            [ "${#found[@]}" -ge "$MAX_PRS" ] && break
+          done
+          if [ "${#found[@]}" -eq 0 ]; then echo "prs=[]" >> "$GITHUB_OUTPUT"
+          else printf '%s\n' "${found[@]}" | jq -Rsc 'split("\n") | map(select(length>0) | tonumber)' | sed 's/^/prs=/' >> "$GITHUB_OUTPUT"; fi
+
+  resolve:
+    needs: find
+    if: needs.find.outputs.prs != '[]' && needs.find.outputs.prs != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        pr: ${{ fromJson(needs.find.outputs.prs) }}
+    concurrency:
+      group: claude-conflict-pr-${{ matrix.pr }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+    env:
+      PR_NUMBER: ${{ matrix.pr }}
+      GH_TOKEN: ${{ secrets.FACTORY_GH_TOKEN || github.token }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Read PR info
+        id: info
+        run: |
+          set -euo pipefail
+          info="$(gh pr view "$PR_NUMBER" -R "$GITHUB_REPOSITORY" --json headRefName,baseRefName)"
+          echo "head=$(jq -r .headRefName <<<"$info")" >> "$GITHUB_OUTPUT"
+          echo "base=$(jq -r .baseRefName <<<"$info")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ steps.info.outputs.head }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Merge base branch
+        id: merge
+        env:
+          BASE: ${{ steps.info.outputs.base }}
+        run: |
+          set -euo pipefail
+          git config user.name "claude-factory[bot]"
+          git config user.email "claude-factory[bot]@users.noreply.github.com"
+          attempts="$(git log --format=%B "origin/$BASE..HEAD" | grep -c "^$TRAILER" || true)"
+          if [ "$attempts" -ge "$MAX_ATTEMPTS" ]; then
+            echo "skip=limit" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if git merge --no-ff --no-commit "origin/$BASE" >/dev/null 2>&1; then
+            echo "skip=clean" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          files="$(git diff --name-only --diff-filter=U)"
+          printf '%s\n' "$files" > "$RUNNER_TEMP/conflicts.txt"
+          if grep -q '^\.github/' "$RUNNER_TEMP/conflicts.txt"; then
+            echo "skip=workflow" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "skip=" >> "$GITHUB_OUTPUT"
+          {
+            echo "files<<EOF"; cat "$RUNNER_TEMP/conflicts.txt"; echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Hand back to human when skipped
+        if: steps.merge.outputs.skip == 'limit' || steps.merge.outputs.skip == 'workflow'
+        run: |
+          gh pr comment "$PR_NUMBER" -R "$GITHUB_REPOSITORY" --body "🤖 コンフリクトを自動解決できません（理由: ${{ steps.merge.outputs.skip }}）。人間の確認が必要です: $RUN_URL"
+          gh pr edit "$PR_NUMBER" -R "$GITHUB_REPOSITORY" --add-label needs-human --remove-label resolve-conflicts || true
+
+      - name: Resolve with Claude
+        if: steps.merge.outputs.skip == ''
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          prompt: |
+            The branch `${{ steps.info.outputs.head }}` (PR #${{ matrix.pr }}) is mid-merge with `origin/${{ steps.info.outputs.base }}`.
+            These files contain conflict markers:
+            ${{ steps.merge.outputs.files }}
+
+            Resolve every conflict so that the intent of BOTH sides is preserved.
+            - Use `git log` / `git diff` on both sides to understand each change.
+            - For lockfiles, prefer the base side and regenerate with the package manager if possible.
+            - Remove all conflict markers. Do not touch files that are not in conflict unless required to make the build pass.
+            - Do NOT run git commit, git merge --abort, git push, or git rebase.
+            - If you cannot resolve safely, write `GIVE_UP` on line 1 of RESOLUTION.md and the reason below it.
+            - Otherwise write a short explanation of how you resolved each file in RESOLUTION.md (line 1: `RESOLVED`).
+          claude_args: |
+            --model ${{ vars.FACTORY_MODEL || 'sonnet' }}
+            --max-turns 60
+            --allowedTools "Read,Write,Edit,MultiEdit,Glob,Grep,LS,Bash"
+
+      - name: Verify and commit merge
+        id: commit
+        if: steps.merge.outputs.skip == ''
+        env:
+          BUILD_CMD: ${{ vars.FACTORY_BUILD_CMD }}
+          BASE: ${{ steps.info.outputs.base }}
+          HEAD_REF: ${{ steps.info.outputs.head }}
+        run: |
+          set -euo pipefail
+          [ -f RESOLUTION.md ] || printf 'GIVE_UP\n\nRESOLUTION.md が生成されませんでした。\n' > RESOLUTION.md
+          mv RESOLUTION.md "$RUNNER_TEMP/resolution.md"
+          if [ "$(head -n1 "$RUNNER_TEMP/resolution.md" | tr -d '[:space:]')" != "RESOLVED" ]; then
+            echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          git checkout -- .github/ 2>/dev/null || true
+          if git grep -nE '^(<<<<<<<|>>>>>>>)( |$)' -- $(cat "$RUNNER_TEMP/conflicts.txt") >/dev/null 2>&1; then
+            echo "::error::conflict markers remain"; echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ -n "$BUILD_CMD" ] && ! bash -c "$BUILD_CMD"; then
+            echo "::error::build failed"; echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          git add -A
+          git commit -q --no-edit -m "Merge $BASE into $HEAD_REF" -m "$TRAILER"
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+
+      - name: Review resolution with Claude
+        if: steps.commit.outputs.ok == 'true'
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          prompt: |
+            Review a conflict resolution. Run `git show --remerge-diff HEAD` — it shows only the parts where a human-like
+            judgment was made while resolving the merge. Check that both sides' intent is preserved and nothing was dropped.
+            Write REVIEW_RESULT.md: line 1 `APPROVE` or `REQUEST_CHANGES`, line 2 blank, line 3+ comments. Do not modify code.
+          claude_args: |
+            --model ${{ vars.FACTORY_MODEL || 'sonnet' }}
+            --max-turns 30
+            --allowedTools "Read,Glob,Grep,LS,Write,Bash"
+
+      - name: Push or hand back
+        if: steps.merge.outputs.skip == ''
+        env:
+          HEAD_REF: ${{ steps.info.outputs.head }}
+          OK: ${{ steps.commit.outputs.ok }}
+        run: |
+          set -euo pipefail
+          VERDICT=""
+          if [ -f REVIEW_RESULT.md ]; then
+            VERDICT="$(head -n1 REVIEW_RESULT.md | tr -d '[:space:]')"
+            mv REVIEW_RESULT.md "$RUNNER_TEMP/review.md"
+          fi
+          {
+            echo "## 🤖 コンフリクト自動解決"; echo
+            tail -n +3 "$RUNNER_TEMP/resolution.md" 2>/dev/null || true
+            if [ -f "$RUNNER_TEMP/review.md" ]; then echo; echo "### レビュー ($VERDICT)"; tail -n +3 "$RUNNER_TEMP/review.md"; fi
+            echo; echo "$RUN_URL"
+          } > "$RUNNER_TEMP/comment.md"
+
+          if [ "$OK" = "true" ] && [ "$VERDICT" = "APPROVE" ]; then
+            git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$HEAD_REF"
+            gh pr comment "$PR_NUMBER" -R "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"
+            gh pr edit "$PR_NUMBER" -R "$GITHUB_REPOSITORY" --remove-label resolve-conflicts || true
+          else
+            echo; echo "解決結果は push していません。" >> "$RUNNER_TEMP/comment.md"
+            gh pr comment "$PR_NUMBER" -R "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"
+            gh pr edit "$PR_NUMBER" -R "$GITHUB_REPOSITORY" --add-label needs-human --remove-label resolve-conflicts || true
+          fi
+
+      - name: Report failure
+        if: failure()
+        run: |
+          gh pr comment "$PR_NUMBER" -R "$GITHUB_REPOSITORY" --body "🤖 コンフリクト自動解決でエラーが発生しました: $RUN_URL" || true
+          gh pr edit "$PR_NUMBER" -R "$GITHUB_REPOSITORY" --add-label needs-human || true

@@ -1,0 +1,17 @@
+{
+  "name": "factory-setup-1st",
+  "owner": {
+    "name": "arata-ai-daisuki"
+  },
+  "metadata": {
+    "description": "Issue に ready ラベルを付けるだけで Claude が実装→レビュー→マージまで回す環境を、任意のリポジトリに一発で入れるプラグイン"
+  },
+  "plugins": [
+    {
+      "name": "factory-setup-1st",
+      "source": "./plugins/factory-setup-1st",
+      "description": "Claude Software Factory（Issue→実装→レビュー→マージ / コンフリクト自動解決）と pstack をリポジトリにセットアップする",
+      "version": "0.1.0"
+    }
+  ]
+}

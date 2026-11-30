@@ -1,0 +1,9 @@
+{
+  "name": "factory-setup-1st",
+  "version": "0.1.0",
+  "description": "Claude Software Factory（Issue→実装→レビュー→マージ / コンフリクト自動解決）と pstack をリポジトリにセットアップする。Claude Pro/Max の月額枠（CLAUDE_CODE_OAUTH_TOKEN）で動く。",
+  "author": {
+    "name": "arata-ai-daisuki"
+  },
+  "license": "MIT"
+}
