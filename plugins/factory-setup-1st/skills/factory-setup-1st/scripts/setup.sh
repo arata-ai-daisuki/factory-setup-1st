@@ -1,28 +1,26 @@
 #!/usr/bin/env bash
-# factory-setup-1st: 対象リポジトリに Claude Software Factory と pstack 設定を配置する。
+# factory-setup-1st: 対象リポジトリに Claude Software Factory を配置する。
 #
-# 使い方: setup.sh [--repo-dir DIR] [--force] [--no-pstack] [--no-labels] [--dry-run]
+# 使い方: setup.sh [--repo-dir DIR] [--force] [--no-labels] [--dry-run]
 #   --force      既存のワークフロー / ドキュメントを上書きする（既定は差分を表示してスキップ）
-#   --no-pstack  .claude/settings.json に pstack を追加しない
 #   --no-labels  GitHub ラベルを作成しない
 #   --dry-run    何も書き込まず、行う予定の操作だけ表示する
 #
-# 破壊的な操作はしない: ファイルの上書きは --force 時のみ、settings.json はキーの追加マージのみ。
+# 破壊的な操作はしない: ファイルの上書きは --force 時のみ。
 set -euo pipefail
 
 SKILL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TPL="$SKILL_DIR/templates"
 REPO_DIR="$PWD"
-FORCE=0; PSTACK=1; LABELS=1; DRY=0
+FORCE=0; LABELS=1; DRY=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --repo-dir) REPO_DIR="$2"; shift 2 ;;
     --force) FORCE=1; shift ;;
-    --no-pstack) PSTACK=0; shift ;;
     --no-labels) LABELS=0; shift ;;
     --dry-run) DRY=1; shift ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -57,31 +55,7 @@ place "$TPL/workflows/claude-factory.yml"           .github/workflows/claude-fac
 place "$TPL/workflows/claude-conflict-resolver.yml" .github/workflows/claude-conflict-resolver.yml
 place "$TPL/docs/software-factory.md"               docs/software-factory.md
 
-# ---- 2. pstack in project settings -----------------------------------------
-if [ "$PSTACK" -eq 1 ]; then
-  say "■ pstack（.claude/settings.json）"
-  SETTINGS=.claude/settings.json
-  PATCH='{
-    "extraKnownMarketplaces": {
-      "pstack-claude": { "source": { "source": "github", "repo": "michael-denyer/pstack-claude" } }
-    },
-    "enabledPlugins": { "pstack@pstack-claude": true }
-  }'
-  if [ -f "$SETTINGS" ]; then
-    jq empty "$SETTINGS" 2>/dev/null || { warn "$SETTINGS が JSON として読めないためスキップ"; SETTINGS=""; }
-  fi
-  if [ -n "$SETTINGS" ]; then
-    current="$( [ -f "$SETTINGS" ] && cat "$SETTINGS" || echo '{}')"
-    merged="$(jq -S --argjson p "$PATCH" '. * $p' <<<"$current")"
-    if [ "$(jq -S . <<<"$current")" = "$merged" ]; then ok "$SETTINGS（変更なし）"
-    elif [ "$DRY" -eq 1 ]; then ok "(dry-run) $SETTINGS に pstack を追加"
-    else
-      mkdir -p .claude; printf '%s\n' "$merged" > "$SETTINGS"; ok "$SETTINGS に pstack を追加（既存キーは保持）"
-    fi
-  fi
-fi
-
-# ---- 3. GitHub side ---------------------------------------------------------
+# ---- 2. GitHub side ---------------------------------------------------------
 say "■ GitHub 側"
 SLUG=""
 if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
